@@ -1,0 +1,93 @@
+modules:
+  jira:projectPage:
+    - key: shipcheck-page
+      resource: ui
+      resolver:
+        function: resolver
+      title: ShipCheck
+  rovo:agent:
+    - key: shipcheck-agent
+      name: ShipCheck
+      description: Tells you if a Jira release is ready to ship, with evidence
+      prompt: resource:agent-prompt;agent.md
+      conversationStarters:
+        - Is our next release ready to ship?
+        - What should we fix before shipping?
+        - Draft the go/no-go note
+      actions:
+        - list-releases
+        - get-release-readiness
+        - explain-finding
+  action:
+    - key: list-releases
+      name: List releases
+      function: list-releases-fn
+      actionVerb: GET
+      description: List unreleased versions in a Jira project, nearest release date first. Use when no release is named.
+      inputs:
+        project: { title: Project key, type: string, required: true, description: "Jira project key, e.g. PAY" }
+    - key: get-release-readiness
+      name: Get release readiness
+      function: readiness-fn
+      actionVerb: GET
+      description: Readiness score, verdict and findings for one Jira release. Use before merging to main or cutting a release, or when asked if a release is safe to ship.
+      inputs:
+        project: { title: Project key, type: string, required: true, description: "Jira project key, e.g. PAY" }
+        release: { title: Release, type: string, required: true, description: "Version name, e.g. 2.4" }
+        refresh: { title: Refresh, type: boolean, required: false, description: Ignore the 10 minute cache }
+    - key: explain-finding
+      name: Explain finding
+      function: explain-fn
+      actionVerb: GET
+      description: Full evidence, owner, scoring rule and suggested fix for one finding from get-release-readiness.
+      inputs:
+        project: { title: Project key, type: string, required: true, description: Jira project key }
+        release: { title: Release, type: string, required: true, description: Version name }
+        findingId: { title: Finding ID, type: string, required: true, description: id of a finding from get-release-readiness }
+  rovo:mcp:
+    - key: shipcheck-mcp
+      name: ShipCheck
+      tools:
+        - list-releases
+        - get-release-readiness
+        - explain-finding
+  function:
+    - key: resolver
+      handler: index.resolver
+    - key: list-releases-fn
+      handler: index.listReleasesAction
+    - key: readiness-fn
+      handler: index.readinessAction
+    - key: explain-fn
+      handler: index.explainAction
+resources:
+  - key: ui
+    path: static/ui/build
+  - key: agent-prompt
+    path: prompts
+permissions:
+  scopes:
+    - read:jira-work
+    - read:jira-user
+    - read:confluence-content.summary
+    - search:confluence
+    - storage:app
+    - read:graph:issue:jira
+    - read:graph:pull-request:external
+    - read:graph:user:atlassian
+    - read:graph:team:atlassian
+  content:
+    styles:
+      - unsafe-inline
+  external:
+    fetch:
+      backend:
+        - api.github.com
+app:
+  runtime:
+    name: nodejs26.x
+  rovo:
+    tag: shipchk
+    description: Release readiness score and findings for Jira releases
+    keywords: [release, readiness, ship, risk]
+  id: ari:cloud:ecosystem::app/REPLACE-WITH-forge-register
