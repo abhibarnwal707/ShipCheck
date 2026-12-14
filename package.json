@@ -2,12 +2,11 @@
   "name": "shipcheck",
   "version": "1.0.0",
   "private": true,
-  "type": "module",
   "description": "Release readiness for Jira: a Forge app with a Rovo agent and Rovo MCP server",
   "scripts": {
     "test": "vitest run",
     "lint": "eslint .",
-    "seed": "node scripts/seed.js",
+    "seed": "node scripts/seed.mjs",
     "build:ui": "npm --prefix static/ui run build"
   },
   "dependencies": {

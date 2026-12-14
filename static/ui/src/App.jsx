@@ -76,7 +76,6 @@ export default function App() {
   if (releases.length === 0) {
     return (
       <main>
-        <h1>ShipCheck</h1>
         <SectionMessage title="No releases yet">
           Add a version under Releases in this project, set it as the Fix version on some issues, then reload.
           To try the demo data, run the seed script described in the README.
@@ -88,7 +87,6 @@ export default function App() {
   return (
     <main>
       <header>
-        <h1>ShipCheck</h1>
         <div className="picker">
           <Select
             aria-label="Release"

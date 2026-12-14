@@ -1,7 +1,6 @@
 body { background: var(--ds-surface, #fff); color: var(--ds-text, #172b4d); }
 main { max-width: 860px; padding: 16px 8px 40px; }
 header { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
-header h1 { margin: 0 auto 0 0; }
 h2 { margin: 24px 0 8px; font-size: 16px; }
 a { color: var(--ds-link, #0c66e4); }
 .muted { color: var(--ds-text-subtlest, #626f86); }

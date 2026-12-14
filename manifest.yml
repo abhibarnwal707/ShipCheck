@@ -23,27 +23,67 @@ modules:
       name: List releases
       function: list-releases-fn
       actionVerb: GET
-      description: List unreleased versions in a Jira project, nearest release date first. Use when no release is named.
+      description: List unreleased versions in a Jira project, nearest release date
+        first. Use when no release is named.
       inputs:
-        project: { title: Project key, type: string, required: true, description: "Jira project key, e.g. PAY" }
+        project:
+          {
+            title: Project key,
+            type: string,
+            required: true,
+            description: "Jira project key, e.g. PAY"
+          }
     - key: get-release-readiness
       name: Get release readiness
       function: readiness-fn
       actionVerb: GET
-      description: Readiness score, verdict and findings for one Jira release. Use before merging to main or cutting a release, or when asked if a release is safe to ship.
+      description: Readiness score, verdict and findings for one Jira release. Use
+        before merging to main or cutting a release, or when asked if a release
+        is safe to ship.
       inputs:
-        project: { title: Project key, type: string, required: true, description: "Jira project key, e.g. PAY" }
-        release: { title: Release, type: string, required: true, description: "Version name, e.g. 2.4" }
-        refresh: { title: Refresh, type: boolean, required: false, description: Ignore the 10 minute cache }
+        project:
+          {
+            title: Project key,
+            type: string,
+            required: true,
+            description: "Jira project key, e.g. PAY"
+          }
+        release:
+          {
+            title: Release,
+            type: string,
+            required: true,
+            description: "Version name, e.g. 2.4"
+          }
+        refresh:
+          {
+            title: Refresh,
+            type: boolean,
+            required: false,
+            description: Ignore the 10 minute cache
+          }
     - key: explain-finding
       name: Explain finding
       function: explain-fn
       actionVerb: GET
-      description: Full evidence, owner, scoring rule and suggested fix for one finding from get-release-readiness.
+      description: Full evidence, owner, scoring rule and suggested fix for one
+        finding from get-release-readiness.
       inputs:
-        project: { title: Project key, type: string, required: true, description: Jira project key }
+        project:
+          {
+            title: Project key,
+            type: string,
+            required: true,
+            description: Jira project key
+          }
         release: { title: Release, type: string, required: true, description: Version name }
-        findingId: { title: Finding ID, type: string, required: true, description: id of a finding from get-release-readiness }
+        findingId:
+          {
+            title: Finding ID,
+            type: string,
+            required: true,
+            description: id of a finding from get-release-readiness
+          }
   rovo:mcp:
     - key: shipcheck-mcp
       name: ShipCheck
@@ -82,12 +122,8 @@ permissions:
   external:
     fetch:
       backend:
-        - api.github.com
+        - address: api.github.com
 app:
   runtime:
-    name: nodejs26.x
-  rovo:
-    tag: shipchk
-    description: Release readiness score and findings for Jira releases
-    keywords: [release, readiness, ship, risk]
-  id: ari:cloud:ecosystem::app/REPLACE-WITH-forge-register
+    name: nodejs24.x
+  id: ari:cloud:ecosystem::app/5a853d43-fc69-4633-a2c0-b9c0f431eb8e

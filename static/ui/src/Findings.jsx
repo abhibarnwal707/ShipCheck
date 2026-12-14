@@ -21,7 +21,9 @@ function Finding({ finding }) {
       <button type="button" className="finding-row" aria-expanded={open} onClick={() => setOpen(!open)}>
         <span className="severity"><Lozenge appearance={SEVERITY[finding.severity]} isBold>{finding.severity}</Lozenge></span>
         <span className="finding-title">{finding.title}</span>
-        <span className="penalty">−{finding.penalty}</span>
+        <span className="penalty" title={finding.penalty === 0 ? 'This check already reached its maximum points' : undefined}>
+          {finding.penalty === 0 ? <span className="muted">max</span> : `−${finding.penalty}`}
+        </span>
         {owner ? <Avatar size="small" src={owner.avatarUrl ?? undefined} name={owner.displayName} /> : <span />}
         <span aria-hidden="true">{open ? '▾' : '▸'}</span>
       </button>

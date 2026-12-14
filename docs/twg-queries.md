@@ -9,6 +9,9 @@ on the app), then give ShipCheck the returned `queryKey`s:
 
 ## 1. Issue to pull requests (`shipcheck-issue-prs`), param `issueAri` (type ARI)
 
+The first relationship name below returns results on a real site. To register without the query builder,
+use [register-pr-query.js](register-pr-query.js).
+
     MATCH (item:JiraWorkItem {ari: $issueAri})-[:jira_work_item_links_external_pull_request]->(pr:ExternalPullRequest)
     RETURN pr
 

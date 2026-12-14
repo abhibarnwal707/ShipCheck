@@ -25,10 +25,22 @@ export async function gatherContext(project, release, cloudId) {
   const notes = [];
   const keys = issues.map((issue) => issue.key);
   const useGithub = process.env.PR_SOURCE === 'github';
+  // Teamwork Graph first; GitHub only when configured as the source or as the backup.
+  const loadPullRequests = async () => {
+    if (useGithub) return github.getPullRequests(keys);
+    try {
+      return await graph.getPullRequests(issues, cloudId);
+    } catch (error) {
+      if (!process.env.GITHUB_REPO) throw error;
+      console.error('Teamwork Graph failed, reading GitHub instead', error.message);
+      notes.push('Pull requests were read from GitHub because Teamwork Graph was unavailable.');
+      return github.getPullRequests(keys);
+    }
+  };
 
   const [pullRequests, pages] = await Promise.all([
     attempt(
-      () => (useGithub ? github.getPullRequests(keys) : graph.getPullRequests(issues, cloudId)),
+      loadPullRequests,
       notes, 'Pull request data unavailable; PR checks skipped.',
     ),
     attempt(

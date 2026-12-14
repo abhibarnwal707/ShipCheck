@@ -1,10 +1,11 @@
 import api, { route } from '@forge/api';
 import { json } from '../http.js';
 
-export const releaseLabel = (project, release) => `${project}-${release}`.toLowerCase().replace(/\s+/g, '-');
+// Confluence labels cannot contain dots, spaces and most punctuation: "PAY", "2.4" -> "pay-2-4".
+export const releaseLabel = (project, release) => `${project}-${release}`.toLowerCase().replace(/[^a-z0-9_-]+/g, '-');
 
 export function buildCql(project, release, issueKeys) {
-  const label = releaseLabel(project, release).replace(/["\\]/g, '');
+  const label = releaseLabel(project, release);
   const mentions = issueKeys.slice(0, 50).map((key) => `text ~ "\\"${key}\\""`);
   return `type = page AND (${[`label = "${label}"`, ...mentions].join(' OR ')})`;
 }

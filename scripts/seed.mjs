@@ -1,10 +1,12 @@
-// Creates the demo data: project PAY, releases, issues PAY-304..321, open bug PAY-322,
-// the blocker link and the runbook page.
+// Creates the demo data: project PAY, releases 2.0-2.4, 18 done issues in 2.4, an open bug
+// that blocks one of them, and the runbook page. Never deletes anything.
 //
 //   ATL_SITE=https://you.atlassian.net ATL_EMAIL=you@example.com ATL_TOKEN=... npm run seed
 //   npm run seed -- --reset   put Jira and Confluence back to the "before the fixes" state
 //
-// Safe to run again: existing items are kept.
+// Safe to run again: seeded issues are found by label and summary, and kept.
+
+import { writeFileSync } from 'node:fs';
 
 const { ATL_SITE, ATL_EMAIL, ATL_TOKEN } = process.env;
 if (!ATL_SITE || !ATL_EMAIL || !ATL_TOKEN) {
@@ -18,9 +20,6 @@ const reset = process.argv.includes('--reset');
 const PROJECT = 'PAY';
 const RELEASE = '2.4';
 const PAGE_TITLE = 'Refund service runbook';
-const FILLER = 'shipcheck-filler';
-const BLOCKER_NUMBER = 322;
-const FIRST_RELEASE_NUMBER = 304;
 
 const RELEASE_SUMMARIES = [
   'Add idempotency keys to refunds', 'Validate refund currency', 'Expose refund status endpoint',
@@ -78,11 +77,20 @@ async function ensureVersions() {
   }
 }
 
-async function createIssue(summary, type = 'Task') {
-  const created = await call('POST', '/rest/api/3/issue', {
-    fields: { project: { key: PROJECT }, issuetype: { name: type }, summary },
-  });
-  return created.key;
+const SEED = 'shipcheck-seed';
+const BUG_SUMMARY = 'Refunds are retried twice after a gateway timeout';
+// The release issue that the open bug blocks, and that the unreviewed PR changes.
+const BLOCKED_SUMMARY = 'Retry failed refunds safely';
+
+async function search(jql, fields = ['summary']) {
+  const found = [];
+  let nextPageToken;
+  do {
+    const page = await call('POST', '/rest/api/3/search/jql', { jql, fields, maxResults: 100, nextPageToken });
+    found.push(...page.issues);
+    nextPageToken = page.nextPageToken;
+  } while (nextPageToken);
+  return found;
 }
 
 async function transition(key, category) {
@@ -94,70 +102,43 @@ async function transition(key, category) {
   await call('POST', `/rest/api/3/issue/${key}/transitions`, { transition: { id: target.id } });
 }
 
-const setFixVersion = (key, name) => call('PUT', `/rest/api/3/issue/${key}`, { fields: { fixVersions: [{ name }] } });
+const setFixVersion = (key, name) => call('PUT', `/rest/api/3/issue/${key}`, { fields: { fixVersions: name ? [{ name }] : [] } });
 
+/** Finds seeded issues by summary and creates the missing ones. Keys are whatever Jira assigns. */
 async function ensureIssues() {
-  if (await getIssue(`${PROJECT}-${BLOCKER_NUMBER}`)) return;
-  if (await getIssue(`${PROJECT}-${FIRST_RELEASE_NUMBER}`)) {
-    throw new Error('Seeding stopped half way last time. Delete project PAY permanently and run again.');
+  const wanted = [
+    ...OLDER.flatMap(([name]) => [1, 2, 3].map((i) => ({ summary: `Payments ${name} change ${i}`, version: name, type: 'Task' }))),
+    ...RELEASE_SUMMARIES.map((summary) => ({ summary, version: RELEASE, type: 'Task' })),
+    { summary: BUG_SUMMARY, version: null, type: 'Bug' },
+  ];
+  const existing = new Map((await search(`project = ${PROJECT} AND labels = ${SEED}`)).map((i) => [i.fields.summary, i.key]));
+
+  // An earlier version of this script left an issue named "filler"; reuse it.
+  const strays = (await search(`project = ${PROJECT} AND summary ~ "filler"`)).filter((i) => i.fields.summary === 'filler');
+  for (const stray of strays) {
+    const item = wanted.find((w) => !existing.has(w.summary) && w.type === 'Task');
+    if (!item) break;
+    await call('PUT', `/rest/api/3/issue/${stray.key}`, { fields: { summary: item.summary, labels: [SEED] } });
+    existing.set(item.summary, stray.key);
   }
-  // A few finished issues for each older release, then filler.
-  const probe = await createIssue('filler');
-  await call('DELETE', `/rest/api/3/issue/${probe}`);
-  const probeNumber = Number(probe.split('-')[1]);
-  if (probeNumber === 1) {
-    for (const [name] of OLDER) {
-      for (let i = 1; i <= 3; i += 1) {
-        const key = await createIssue(`Payments ${name} change ${i}`);
-        await setFixVersion(key, name);
-        await transition(key, 'done');
-      }
+
+  const keys = {};
+  for (const item of wanted) {
+    let key = existing.get(item.summary);
+    if (!key) {
+      key = (await call('POST', '/rest/api/3/issue', {
+        fields: { project: { key: PROJECT }, issuetype: { name: item.type }, summary: item.summary, labels: [SEED] },
+      })).key;
+      console.log(`Created ${key} ${item.summary}`);
     }
+    await setFixVersion(key, item.version);
+    await transition(key, item.version ? 'done' : 'new');
+    keys[item.summary] = key;
   }
-  const scan = await createIssue('filler');
-  await call('DELETE', `/rest/api/3/issue/${scan}`);
-  const current = Number(scan.split('-')[1]);
-  if (current >= FIRST_RELEASE_NUMBER) throw new Error(`PAY is already at ${scan}. Use a fresh PAY project.`);
-  if (current < FIRST_RELEASE_NUMBER - 1) await burnRange(current, FIRST_RELEASE_NUMBER - 1);
-
-  for (let i = 0; i < RELEASE_SUMMARIES.length; i += 1) {
-    const expected = `${PROJECT}-${FIRST_RELEASE_NUMBER + i}`;
-    const key = await createIssue(RELEASE_SUMMARIES[i]);
-    if (key !== expected) throw new Error(`Expected ${expected} but Jira created ${key}`);
-  }
-  const bug = await createIssue('Refunds are retried twice after a gateway timeout', 'Bug');
-  if (bug !== `${PROJECT}-${BLOCKER_NUMBER}`) throw new Error(`Expected PAY-322 but Jira created ${bug}`);
+  return keys;
 }
 
-// Issue numbers are never reused, so throwaway issues move the counter up to PAY-304.
-async function burnRange(current, upTo) {
-  let last = current;
-  while (last < upTo) {
-    const count = Math.min(50, upTo - last);
-    const { issues } = await call('POST', '/rest/api/3/issue/bulk', {
-      issueUpdates: Array.from({ length: count }, () => ({
-        fields: { project: { key: PROJECT }, issuetype: { name: 'Task' }, summary: 'filler', labels: [FILLER] },
-      })),
-    });
-    last = Math.max(...issues.map((i) => Number(i.key.split('-')[1])));
-    for (const { key } of issues) await call('DELETE', `/rest/api/3/issue/${key}`);
-    process.stdout.write(`\rAdvancing issue numbers: ${last}/${upTo}`);
-  }
-  process.stdout.write('\n');
-}
-
-async function ensureReleaseState() {
-  for (let i = 0; i < RELEASE_SUMMARIES.length; i += 1) {
-    const key = `${PROJECT}-${FIRST_RELEASE_NUMBER + i}`;
-    await setFixVersion(key, RELEASE);
-    await transition(key, 'done');
-  }
-  await transition(`${PROJECT}-${BLOCKER_NUMBER}`, 'new');
-}
-
-async function ensureBlockerLink() {
-  const blocked = `${PROJECT}-311`;
-  const blocker = `${PROJECT}-${BLOCKER_NUMBER}`;
+async function ensureBlockerLink(blocked, blocker) {
   const linked = async () => (await getIssue(blocked)).fields.issuelinks
     .find((l) => l.type.inward === 'is blocked by' && l.inwardIssue?.key === blocker);
   if (await linked()) return;
@@ -167,7 +148,7 @@ async function ensureBlockerLink() {
   if (!(await linked())) throw new Error(`The link between ${blocked} and ${blocker} has the wrong direction`);
 }
 
-async function ensureRunbook() {
+async function ensureRunbook(mentions) {
   if (!(await call('GET', `/wiki/rest/api/space/${PROJECT}`, null, { allow: [404] }))) {
     await call('POST', '/wiki/rest/api/space', { key: PROJECT, name: 'Payments' });
   }
@@ -175,14 +156,14 @@ async function ensureRunbook() {
   const found = await call('GET', `/wiki/api/v2/pages?space-id=${space.id}&title=${encodeURIComponent(PAGE_TITLE)}`);
   const body = {
     representation: 'storage',
-    value: `<h2>Refund retries</h2><p>A failed refund is retried once, after 60 seconds.</p><h2>Release 2.4</h2><p>Covers ${PROJECT}-311, ${PROJECT}-308 and ${PROJECT}-320.</p>`,
+    value: `<h2>Refund retries</h2><p>A failed refund is retried once, after 60 seconds.</p><h2>Release 2.4</h2><p>Covers ${mentions.join(', ')}.</p>`,
   };
   let page = found.results[0];
   if (!page) {
     page = await call('POST', '/wiki/api/v2/pages', { spaceId: space.id, status: 'current', title: PAGE_TITLE, body });
     console.log('Created the runbook page');
   }
-  await call('POST', `/wiki/rest/api/content/${page.id}/label`, [{ prefix: 'global', name: `${PROJECT}-${RELEASE}`.toLowerCase() }]);
+  await call('POST', `/wiki/rest/api/content/${page.id}/label`, [{ prefix: 'global', name: `${PROJECT}-${RELEASE}`.toLowerCase().replace(/[^a-z0-9_-]+/g, '-') }]);
 }
 
 async function verify() {
@@ -197,11 +178,28 @@ async function verify() {
 const me = await call('GET', '/rest/api/3/myself');
 await ensureProject(me);
 await ensureVersions();
-await ensureIssues();
-await ensureReleaseState();
-await ensureBlockerLink();
-await ensureRunbook();
+const keys = await ensureIssues();
+const blocked = keys[BLOCKED_SUMMARY];
+const blocker = keys[BUG_SUMMARY];
+await ensureBlockerLink(blocked, blocker);
+await ensureRunbook([blocked, keys['Handle partial refunds'], keys['Document refund error codes']]);
 await verify();
+
+// Branch names for scripts/demo-prs.sh: one PR per issue, named after its key.
+const pr = (summary, slug) => ({ key: keys[summary], slug, title: `${keys[summary]} ${summary}` });
+const demo = {
+  blocked, blocker,
+  pullRequests: [
+    pr('Add idempotency keys to refunds', 'idempotency-keys'),
+    pr('Validate refund currency', 'refund-currency'),
+    pr('Handle partial refunds', 'partial-refunds'),
+    pr('Add refund webhook', 'refund-webhook'),
+    { key: blocked, slug: 'refund-retries', title: `${blocked} Refactor refund retries`, unreviewed: true },
+    pr('Load test checkout', 'checkout-load'),
+  ],
+};
+writeFileSync(new URL('./demo-keys.json', import.meta.url), `${JSON.stringify(demo, null, 2)}\n`);
+console.log(`${blocked} is blocked by ${blocker}. Wrote scripts/demo-keys.json for demo-prs.sh.`);
 if (reset) {
-  console.log('Jira is reset. The runbook is only older than the code, and a PR only unreviewed, after a new unapproved merge.');
+  console.log('Jira is reset. Also redo the pull request state (see README).');
 }

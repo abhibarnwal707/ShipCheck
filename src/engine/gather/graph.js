@@ -2,8 +2,8 @@ import api from '@forge/api';
 
 const PR_FIELDS = `... on ExternalPullRequest {
   displayId title url status createdAt lastUpdatedAt
-  author { accountId name }
-  reviewers { approvalStatus user { accountId name } }
+  author { name }
+  reviewers { approvalStatus user { name } }
 }`;
 const TEAM_FIELDS = '... on AtlassianTeam { displayName }';
 
@@ -43,7 +43,7 @@ export async function queryNodes(query, queryKey, queryParams) {
     const { edges, pageInfo } = await execute(query, { queryKey, queryParams, after });
     for (const edge of edges ?? []) {
       for (const column of edge.node?.columns ?? []) {
-        if (column.value?.data) nodes.push({ id: column.value.id, ...column.value.data });
+        if (column.value?.id) nodes.push({ id: column.value.id, ...(column.value.data ?? { missingData: true }) });
       }
     }
     after = pageInfo?.hasNextPage ? pageInfo.endCursor : null;
@@ -51,7 +51,8 @@ export async function queryNodes(query, queryKey, queryParams) {
   return nodes;
 }
 
-const user = (u) => (u ? { accountId: u.accountId ?? null, displayName: u.name ?? 'Unknown' } : null);
+// The graph's User type has no accountId, so pull request people are known by name.
+const user = (u) => (u?.name ? { accountId: null, displayName: u.name } : null);
 
 export function toPullRequest(node) {
   return {
@@ -78,6 +79,11 @@ export async function getPullRequests(issues, cloudId) {
   const byId = new Map();
   await inBatches(issues, 6, async (issue) => {
     const nodes = await queryNodes(PR_DOCUMENT, queryKey, { issueAri: `ari:cloud:jira:${cloudId}:issue/${issue.id}` });
+    const blank = nodes.filter((node) => node.missingData);
+    if (blank.length > 0) {
+      console.error('Teamwork Graph returned pull requests without details', JSON.stringify(blank.slice(0, 3)));
+      throw new Error('Teamwork Graph returned pull requests without their details');
+    }
     for (const node of nodes) {
       const pr = byId.get(node.id ?? node.url) ?? toPullRequest(node);
       pr.issueKeys.push(issue.key);

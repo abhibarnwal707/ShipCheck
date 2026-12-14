@@ -3,3 +3,4 @@ static/ui/build/
 .env
 *.log
 .DS_Store
+scripts/demo-keys.json
